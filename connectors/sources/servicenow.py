@@ -324,6 +324,16 @@ class ServiceNowClient:
                 ]
                 async for table_data in self.get_data(batched_apis=batched_apis):
                     for mapping in table_data:  # pyright: ignore
+                        if "label" not in mapping:
+                            self._logger.warning(
+                                f"Table is missing 'label' field and won't be ingested. Table data: {mapping}."
+                            )
+                            continue
+                        if "name" not in mapping:
+                            self._logger.warning(
+                                f"Table is missing 'name' field and won't be ingested. Table data: {mapping}."
+                            )
+                            continue
                         if mapping["label"] in invalid_services:
                             servicenow_mapping[mapping["label"]] = mapping["name"]
                             invalid_services.remove(mapping["label"])
