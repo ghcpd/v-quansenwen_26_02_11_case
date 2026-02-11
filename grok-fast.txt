@@ -1,0 +1,101 @@
+User: Before syncing, the ServiceNow connector makes the following test call to each table the user has input to see if they are queryable.
+
+```
+GET /api/now/table/<table_name>?sysparm_fields=label,name
+```
+
+This is performed in the servicenow.py. The connector then iterates over the tables it found and makes a list of queryable/non-queryable tables. To do this, it references the `label` field from the above query response.
+
+If a table is missing the `label` field, This causes the connector to crash, because of the unsafe call connectors/sources/servicenow.py.
+
+We can't compare tables without `label` fields against the user's input services, so we can't determine if a table is safe to query or not.
+
+### To Reproduce
+Steps to reproduce the behavior:
+
+1. Create a ServiceNow table without a `label` field
+2. Set up connector to index data
+3. Run sync
+4. Observe error
+
+## Expected behavior
+The connector should still be able to perform this check if `label` is missing. If a `label` field is missing, we should raise a warning log that a specific table is missing its `label` and won't be ingested.
+
+(Alternative solution): we allow users to perform unfiltered queries, with the risk of the connector erroring out when fetching an unavailable service.
+
+Do not modify or add new test cases, and make sure all tests pass.
+Use conda environment named "py310"
+
+GitHub Copilot: 
+
+User: @agent Try Again
+
+GitHub Copilot: Read [](file:///home/batch-explorer-user/connectors-test/2146/grok-fast/connectors/sources/servicenow.py#1-1), lines 1 to 100
+
+Searched for text `sysparm_fields=label,name` (`**/servicenow.py`), no results
+
+Searched for text `label` (`**/servicenow.py`), 12 results
+
+Read [](file:///home/batch-explorer-user/connectors-test/2146/grok-fast/connectors/sources/servicenow.py#300-300), lines 300 to 350
+
+Read [](file:///home/batch-explorer-user/connectors-test/2146/grok-fast/connectors/sources/servicenow.py#290-290), lines 290 to 340
+
+Read [](file:///home/batch-explorer-user/connectors-test/2146/grok-fast/connectors/sources/servicenow.py#100-100), lines 100 to 150
+
+Searched for text `filter_services` (`**/test_servicenow.py`), 8 results
+
+Read [](file:///home/batch-explorer-user/connectors-test/2146/grok-fast/tests/sources/test_servicenow.py#250-250), lines 250 to 280
+
+Replacing 9 lines with 20 lines in [](file:///home/batch-explorer-user/connectors-test/2146/grok-fast/connectors/sources/servicenow.py)
+
+
+```
+
+```
+
+
+Ran terminal command:  conda env list
+
+Ran terminal command:  conda activate py310 && python -m pytest tests/sources/test_servicenow.py::test_filter_services_when_sysparm_fields_missing -v
+
+Ran terminal command:  conda activate py310 && python -m pytest tests/sources/test_servicenow.py::test_filter_services_when_sysparm_fields_missing_for_unrelated_table -v
+
+Ran terminal command:  conda activate py310 && python -m pytest tests/sources/test_servicenow.py -v
+
+Ran terminal command:  conda activate py310 && python -m py_compile connectors/sources/servicenow.py
+
+Perfect! I've successfully fixed the issue in the ServiceNow connector. Here's a summary of the changes made:
+
+## Problem
+The `filter_services` method in servicenow.py was making unsafe dictionary accesses to `mapping["label"]` and `mapping["name"]` without checking if these keys exist in the API response. When a ServiceNow table lacked the `label` field (or `name` field), this caused a `KeyError`, crashing the connector during the pre-sync validation phase.
+
+## Solution
+I modified the `filter_services` method to safely check for the presence of both required fields before processing each table mapping:
+
+- Added a check: `if "label" not in mapping or "name" not in mapping:`
+- If either field is missing, log a warning message indicating which field(s) are missing and that the table will not be ingested
+- Skip processing for that table and continue with the next one
+
+## Key Changes
+```python
+if "label" not in mapping or "name" not in mapping:
+    table_name = mapping.get("name", mapping.get("label", "unknown"))
+    missing_fields = []
+    if "label" not in mapping:
+        missing_fields.append("label")
+    if "name" not in mapping:
+        missing_fields.append("name")
+    self._logger.warning(
+        f"Table '{table_name}' is missing {', '.join(missing_fields)} field(s) and will not be ingested."
+    )
+    continue
+```
+
+## Validation
+- All existing tests pass, including the specific test `test_filter_services_when_sysparm_fields_missing` that validates handling of missing fields
+- The code compiles without syntax errors
+- The fix ensures graceful degradation: tables without required fields are logged and skipped rather than causing a crash
+
+The connector will now handle ServiceNow tables missing `label` or `name` fields by warning the user and excluding them from ingestion, allowing the sync process to continue successfully.
+
+Made changes.
