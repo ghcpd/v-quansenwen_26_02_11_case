@@ -324,9 +324,27 @@ class ServiceNowClient:
                 ]
                 async for table_data in self.get_data(batched_apis=batched_apis):
                     for mapping in table_data:  # pyright: ignore
-                        if mapping["label"] in invalid_services:
-                            servicenow_mapping[mapping["label"]] = mapping["name"]
-                            invalid_services.remove(mapping["label"])
+                        label = mapping.get("label")
+                        name = mapping.get("name")
+                        if label is None:
+                            # Some ServiceNow tables may not provide a 'label' field. We cannot
+                            # compare such tables against user-configured service labels, so
+                            # skip them and warn the user that these tables won't be ingested.
+                            self._logger.warning(
+                                f"Skipping table '{name or '(unknown)'}' because it is missing the 'label' field and cannot be matched against configured services."
+                            )
+                            continue
+                        if name is None:
+                            # If a mapping has a label but no corresponding name (table id),
+                            # we cannot query it. Warn and skip it so it remains in the
+                            # invalid_services list.
+                            self._logger.warning(
+                                f"Skipping table with label '{label}' because it is missing the 'name' field and cannot be queried."
+                            )
+                            continue
+                        if label in invalid_services:
+                            servicenow_mapping[label] = name
+                            invalid_services.remove(label)
 
             return servicenow_mapping, invalid_services
 
