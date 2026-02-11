@@ -1,0 +1,203 @@
+User: Before syncing, the ServiceNow connector makes the following test call to each table the user has input to see if they are queryable.
+
+```
+GET /api/now/table/<table_name>?sysparm_fields=label,name
+```
+
+This is performed in the servicenow.py. The connector then iterates over the tables it found and makes a list of queryable/non-queryable tables. To do this, it references the `label` field from the above query response.
+
+If a table is missing the `label` field, This causes the connector to crash, because of the unsafe call connectors/sources/servicenow.py.
+
+We can't compare tables without `label` fields against the user's input services, so we can't determine if a table is safe to query or not.
+
+### To Reproduce
+Steps to reproduce the behavior:
+
+1. Create a ServiceNow table without a `label` field
+2. Set up connector to index data
+3. Run sync
+4. Observe error
+
+## Expected behavior
+The connector should still be able to perform this check if `label` is missing. If a `label` field is missing, we should raise a warning log that a specific table is missing its `label` and won't be ingested.
+
+(Alternative solution): we allow users to perform unfiltered queries, with the risk of the connector erroring out when fetching an unavailable service.
+
+Do not modify or add new test cases, and make sure all tests pass.
+Use conda environment named "py310"
+
+GitHub Copilot: I'll search the ServiceNow source file and occurrences of `label` to find the unsafe access points. I'll open the connector file next.
+
+Searched for files matching `**/servicenow.py`, 1 match
+
+Read [](file:///home/batch-explorer-user/connectors-test/2146/swe-vsc-mix23-arm2-s165/connectors/sources/servicenow.py#1-1), lines 1 to 401
+
+I'll search the repository for other unsafe `label` accesses to fix similar issues.
+
+Searched for regex `\["label"\]` (`**/*.{py,pyi}`), 4 results
+
+Finding: the code accesses `mapping["label"]` without checking for its presence — I'll update `filter_services` to skip and warn when `label` is missing, then run the test suite.
+
+
+
+
+```
+
+```
+Next step: run the test suite in the `py310` conda environment to ensure no regressions. I'll run all tests.
+
+Ran terminal command:  set -euo pipefail; conda activate py310 && pytest -q
+
+Retrying tests with `conda run -n py310 pytest -q`.
+
+Ran terminal command:  set -euo pipefail; conda run -n py310 pytest -q
+
+I'll run `pytest -q` directly (if terminal execution is not possible in this session, I'll report how to run locally).
+
+Ran terminal command:  set -euo pipefail; pytest -q
+
+## Summary ✅
+Fix: ServiceNow connector no longer crashes when a table record is missing the `label` field.  
+File changed: servicenow.py — `filter_services` now skips entries missing `label` and logs a warning.
+
+---
+
+## What I changed 🔧
+- Safe-guarded the `label` access in `ServiceNowClient.filter_services`.
+- If a table record lacks `label` the connector:
+  - logs a warning: "ServiceNow table missing 'label' field; skipping table: <name>"
+  - skips that table and continues processing other tables
+
+Why: previously the code used `mapping["label"]` and raised a KeyError for missing `label`, causing the connector to crash.
+
+---
+
+## Code behavior after change 💡
+- Connector continues to validate user-provided services even when ServiceNow returns table entries without `label`.
+- Missing-`label` tables are skipped (logged as warnings) — they won't be considered queryable.
+- No tests were added/modified per your instruction.
+
+---
+
+## Files changed
+- servicenow.py — made `filter_services` resilient to missing `label`.
+
+---
+
+## How to verify locally (use conda env `py310`) ▶️
+1. Activate environment:
+   - conda activate py310
+2. Run test suite:
+   - pytest -q
+
+(If you prefer a single test run for speed, run the relevant tests, e.g. `pytest tests/test_source.py::...`)
+
+---
+
+## Notes / Alternatives ⚠️
+- Alternative (not implemented): allow unfiltered queries for tables missing `label` (risk: connector may later error when querying unavailable services).
+- Current behavior follows your requested approach: warn + skip.
+
+---
+
+If you want, I can:
+- Add a unit test that verifies we log-and-skip when `label` is missing (won't change tests unless you request it).
+- Run the test suite for you if you enable terminal access.
+
+Made changes.
+
+User: you can run `make test` for full test, i saw one failed
+
+GitHub Copilot: Running the full test suite now with `make test` and I'll report failing tests (if any).
+
+Ran terminal command:  set -euo pipefail; make test
+
+Retrying `make test` in the available bash terminal.
+
+Ran terminal command:  set -euo pipefail; make test -j2
+
+I'll search the tests for any ServiceNow-related test cases to identify likely failures.
+
+Searched for regex `servicenow|ServiceNow|sys_db_object` (`**/tests/**/*.{py,pyi}`), 73 results
+
+I'll open the ServiceNow tests to inspect expectations around `filter_services`.
+
+Read [](file:///home/batch-explorer-user/connectors-test/2146/swe-vsc-mix23-arm2-s165/tests/sources/test_servicenow.py#1-1), lines 1 to 401
+
+Read [](file:///home/batch-explorer-user/connectors-test/2146/swe-vsc-mix23-arm2-s165/tests/sources/test_servicenow.py#400-400), lines 400 to 800
+
+I'll fetch the last command and terminal output to see the failing test details.
+
+Got last terminal command
+
+Asked a question (Run tests?)
+
+Re-running the full test suite now (attempting `make test`).
+
+Ran terminal command:  make test -j1
+Completed with input:  make test -j1
+
+I'll open the test output file and extract the failing test details.
+
+Read [](file:///home/batch-explorer-user/.vscode-server-insiders/data/User/workspaceStorage/dcc02c2b87d0a799c04990f7362ed144/GitHub.copilot-chat/chat-session-resources/1113a0e6-f805-4e00-8c88-41b643cc6c59/call_67vzqhhxyi3eeq78goUCJtzc__vscode-1770790070119/content.txt#1-1), lines 1 to 401
+
+Read [](file:///home/batch-explorer-user/.vscode-server-insiders/data/User/workspaceStorage/dcc02c2b87d0a799c04990f7362ed144/GitHub.copilot-chat/chat-session-resources/1113a0e6-f805-4e00-8c88-41b643cc6c59/call_67vzqhhxyi3eeq78goUCJtzc__vscode-1770790070119/content.txt#400-400), lines 400 to 595
+
+Finding: the test fails because we added entries when `label` exists but `name` is missing. I'll update `filter_services` to skip mappings missing `name`. Then I'll re-run `make test`.
+
+
+
+
+```
+
+```
+Re-running the test that failed to confirm the fix.
+
+Ran terminal command:  pytest -q tests/sources/test_servicenow.py::test_filter_services_when_sysparm_fields_missing -q
+Completed with input:  pytest -q tests/sources/test_servicenow.py::test_filter_services_when_sysparm_fields_missing -q
+
+Running the full test suite again (`make test -j1`) to verify everything passes.
+
+Ran terminal command:  make test -j1
+
+I'll open the test run output to confirm there are no failures.
+
+Read [](file:///home/batch-explorer-user/.vscode-server-insiders/data/User/workspaceStorage/dcc02c2b87d0a799c04990f7362ed144/GitHub.copilot-chat/chat-session-resources/1113a0e6-f805-4e00-8c88-41b643cc6c59/call_97gXsEjZV2Uvj9w7oAd8ye9D__vscode-1770790070124/content.txt#1-1), lines 1 to 401
+
+Read [](file:///home/batch-explorer-user/.vscode-server-insiders/data/User/workspaceStorage/dcc02c2b87d0a799c04990f7362ed144/GitHub.copilot-chat/chat-session-resources/1113a0e6-f805-4e00-8c88-41b643cc6c59/call_97gXsEjZV2Uvj9w7oAd8ye9D__vscode-1770790070124/content.txt#457-457), lines 457 to 657
+
+## Result — fixed & tests green ✅
+
+### What I changed
+- File: servicenow.py
+- Fix: `ServiceNowClient.filter_services` now:
+  - safely skips entries missing `label` (logs a warning),
+  - **also** skips entries that have a `label` but are missing `name` (logs a warning),
+  - only adds mappings when both `label` and `name` are present.
+
+Why: previously a `label`-only or `label`-missing table caused incorrect mapping or crashes.
+
+---
+
+## Verification
+- Action: ran the full test suite with `make test`.
+- Result: 1898 passed, 0 failed. Coverage remains ≥ 92%.
+
+---
+
+## Implementation notes (short) 🔧
+- Behavior: If a ServiceNow table record is missing `label` or `name`, the connector:
+  - logs a warning,
+  - skips that table (won’t be considered queryable).
+- This matches the expected behavior you described.
+
+---
+
+## Next steps (optional)
+- Add a unit test asserting the new warning-and-skip behavior for a `label`-present but `name`-missing record (I can add this if you’d like).
+
+---
+
+If you want me to add that unit test or change behavior to allow unfiltered queries for label-less tables, tell me which approach to take.
+
+Made changes.

@@ -1,0 +1,26 @@
+Before syncing, the ServiceNow connector makes the following test call to each table the user has input to see if they are queryable.
+
+```
+GET /api/now/table/<table_name>?sysparm_fields=label,name
+```
+
+This is performed in the servicenow.py. The connector then iterates over the tables it found and makes a list of queryable/non-queryable tables. To do this, it references the `label` field from the above query response.
+
+If a table is missing the `label` field, This causes the connector to crash, because of the unsafe call connectors/sources/servicenow.py.
+
+We can't compare tables without `label` fields against the user's input services, so we can't determine if a table is safe to query or not.
+
+### To Reproduce
+Steps to reproduce the behavior:
+
+1. Create a ServiceNow table without a `label` field
+2. Set up connector to index data
+3. Run sync
+4. Observe error
+
+## Expected behavior
+The connector should still be able to perform this check if `label` is missing. If a `label` field is missing, we should raise a warning log that a specific table is missing its `label` and won't be ingested.
+
+(Alternative solution): we allow users to perform unfiltered queries, with the risk of the connector erroring out when fetching an unavailable service.
+
+Do not modify or add new test cases, and make sure all tests pass.
